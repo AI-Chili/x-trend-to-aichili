@@ -25,7 +25,7 @@ def apply_since_window(query: str, since_days: int) -> str:
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
-    tw = TwitterAPIClient()
+    tw = TwitterAPIClient.from_env()
     effective_query = apply_since_window(args.query, args.since_days)
     search = tw.advanced_search(query=effective_query, query_type=args.query_type)
     signals = score_and_rank(search.tweets, top_n=args.top)
@@ -71,6 +71,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         "query_type": search.query_type,
         "tweets_returned": len(search.tweets),
         "has_next_page": search.has_next_page,
+        "search_provider": tw.provider,
         "twitterapi_latency_ms": search.latency_ms,
         "cost_comparison": asdict(search.cost),
         "top_signals": results,
@@ -81,7 +82,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         return 0
 
     print(
-        f"TwitterAPI.io search: {len(search.tweets)} tweets in {search.latency_ms:.0f} ms "
+        f"{tw.provider} search: {len(search.tweets)} tweets in {search.latency_ms:.0f} ms "
         f"(est. ${search.cost.twitterapi_usd:.5f} vs ${search.cost.official_x_usd:.4f} official X API, "
         f"{search.cost.savings_multiple:.1f}x cheaper)"
     )
@@ -104,7 +105,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def cmd_account(args: argparse.Namespace) -> int:
-    tw = TwitterAPIClient()
+    tw = TwitterAPIClient.from_env()
     user, latency_ms = tw.get_user_info(args.username)
     out = {
         "latency_ms": latency_ms,
@@ -127,7 +128,7 @@ def cmd_verify_post(args: argparse.Namespace) -> int:
     for url in args.urls:
         status_id = extract_status_id(url)
         if status_id:
-            tw = tw or TwitterAPIClient()
+            tw = tw or TwitterAPIClient.from_env()
             tweets, ms = tw.get_tweets_by_ids([status_id])
             if not tweets:
                 print(f"[MISSING] {url} (not returned by /twitter/tweets in {ms:.0f} ms)")
@@ -154,12 +155,12 @@ def cmd_verify_post(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="x-trend-to-aichili",
-        description="Discover AI video trends on X via TwitterAPI.io and quote $0 dry-run render plans via AI Chili.",
+        description="Discover AI video trends on X and quote $0 dry-run render plans via AI Chili.",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
     scan = sub.add_parser("scan", help="Search X trends and build AI Chili $0 dry-run video plans.")
-    scan.add_argument("--query", default=DEFAULT_QUERY, help="TwitterAPI.io advanced_search query.")
+    scan.add_argument("--query", default=DEFAULT_QUERY, help="X advanced_search query.")
     scan.add_argument("--since-days", type=int, default=7, help="Append UTC since:YYYY-MM-DD filter (0 disables; avoids stale all-time Top results).")
     scan.add_argument("--query-type", default="Top", choices=["Top", "Latest"], help="Search ordering.")
     scan.add_argument("--top", type=int, default=3, help="Number of ranked signals to return.")

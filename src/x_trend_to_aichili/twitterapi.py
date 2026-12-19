@@ -11,6 +11,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+BLIPBIRD_BASE = "https://api.blipbird.com"
+BLIPBIRD_SEARCH_USD_PER_1K = 0.30
 TWITTERAPI_BASE = "https://api.twitterapi.io"
 # Published pay-per-use read benchmarks (2026):
 # TwitterAPI.io: $0.15 per 1,000 tweets returned ($0.00015 / tweet)
@@ -39,12 +41,12 @@ class SearchResponse:
     cost: CostComparison
 
 
-def estimate_read_cost(tweet_count: int) -> CostComparison:
+def estimate_read_cost(tweet_count: int, *, per_1k: float = TWITTERAPI_USD_PER_1K_TWEETS) -> CostComparison:
     count = max(0, int(tweet_count))
-    tapi = round((count / 1000.0) * TWITTERAPI_USD_PER_1K_TWEETS, 6)
+    tapi = round((count / 1000.0) * per_1k, 6)
     official = round((count / 1000.0) * OFFICIAL_X_USD_PER_1K_TWEETS, 6)
     savings = round(official - tapi, 6)
-    multiple = round(OFFICIAL_X_USD_PER_1K_TWEETS / TWITTERAPI_USD_PER_1K_TWEETS, 1) if count else 0.0
+    multiple = round(OFFICIAL_X_USD_PER_1K_TWEETS / per_1k, 1) if count else 0.0
     return CostComparison(
         tweet_count=count,
         twitterapi_usd=tapi,
@@ -74,9 +76,22 @@ def extract_status_id(url_or_id: str) -> str | None:
 
 
 class TwitterAPIClient:
-    """Stdlib-only client for https://api.twitterapi.io."""
+    """Stdlib-only client for compatible X read endpoints."""
+
+    @classmethod
+    def from_env(cls) -> "TwitterAPIClient":
+        key = os.environ.get("BLIPBIRD_API_KEY", "").strip()
+        if key:
+            return cls(api_key=key, base_url=BLIPBIRD_BASE)
+        return cls()
+
+    @property
+    def provider(self) -> str:
+        return "Blipbird" if self.base_url == BLIPBIRD_BASE else "TwitterAPI.io"
 
     def __init__(self, api_key: str | None = None, base_url: str = TWITTERAPI_BASE, timeout_s: float = 20.0) -> None:
+        if base_url.rstrip("/") == BLIPBIRD_BASE and not (api_key or "").strip():
+            raise ValueError("Blipbird requires a separate API key.")
         self.api_key = (api_key or os.environ.get("TWITTERAPI_IO_KEY") or "").strip()
         if not self.api_key:
             raise ValueError("Missing TWITTERAPI_IO_KEY environment variable or api_key argument.")
@@ -89,21 +104,24 @@ class TwitterAPIClient:
         req = urllib.request.Request(
             url,
             headers={
-                "X-API-Key": self.api_key,
                 "Accept": "application/json",
                 "User-Agent": "x-trend-to-aichili/0.1.0",
             },
             method="GET",
         )
+        req.add_unredirected_header("X-API-Key", self.api_key)
         t0 = time.perf_counter()
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:300]
-            raise RuntimeError(f"TwitterAPI.io HTTP {exc.code} on {path}: {detail}") from exc
+            raise RuntimeError(f"{self.provider} HTTP {exc.code} on {path}: {detail}") from exc
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        return json.loads(raw), latency_ms
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or payload.get("status") == "error":
+            raise RuntimeError(f"{self.provider} failed on {path}")
+        return payload, latency_ms
 
     def advanced_search(self, query: str, query_type: str = "Top", cursor: str = "") -> SearchResponse:
         payload, latency_ms = self._get_json(
@@ -111,6 +129,7 @@ class TwitterAPIClient:
             {"query": query, "queryType": query_type, "cursor": cursor},
         )
         tweets = payload.get("tweets") or []
+        rate = BLIPBIRD_SEARCH_USD_PER_1K if self.base_url == BLIPBIRD_BASE else TWITTERAPI_USD_PER_1K_TWEETS
         return SearchResponse(
             query=query,
             query_type=query_type,
@@ -118,7 +137,7 @@ class TwitterAPIClient:
             has_next_page=bool(payload.get("has_next_page")),
             next_cursor=str(payload.get("next_cursor") or ""),
             latency_ms=latency_ms,
-            cost=estimate_read_cost(len(tweets)),
+            cost=estimate_read_cost(len(tweets), per_1k=rate),
         )
 
     def get_user_info(self, username: str) -> tuple[dict[str, Any], float]:
