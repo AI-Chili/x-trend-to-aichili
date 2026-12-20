@@ -43,7 +43,20 @@ cd x-trend-to-aichili
 pip install -e .
 ```
 
-Set your keys:
+### X read configuration
+
+TwitterAPI.io has shut down. To opt into paid X reads, set `BLIPBIRD_API_KEY` in your environment.
+The CLI then uses that key for `scan`, `account` and X status verification. Remove it to restore
+the original configuration below (the retired service will still fail). The earlier examples
+and benchmark table describe the original provider.
+
+The scan estimate uses $0.30 per 1,000 search results, with a $0.00030 minimum
+for each successful page, including an empty page. The JSON fields
+`twitterapi_usd` and `twitterapi_latency_ms` are retained for consumers, with
+`search_provider` identifying the selected service. Profile and ID lookups are billed
+separately. Planning and execution flags do not control X read costs.
+
+Original key settings:
 
 ```bash
 # Get a key at https://twitterapi.io/?ref=kel8vy39
