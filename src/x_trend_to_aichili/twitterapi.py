@@ -41,9 +41,9 @@ class SearchResponse:
     cost: CostComparison
 
 
-def estimate_read_cost(tweet_count: int, *, per_1k: float = TWITTERAPI_USD_PER_1K_TWEETS) -> CostComparison:
+def estimate_read_cost(tweet_count: int, *, per_1k: float = TWITTERAPI_USD_PER_1K_TWEETS, minimum_usd: float = 0.0) -> CostComparison:
     count = max(0, int(tweet_count))
-    tapi = round((count / 1000.0) * per_1k, 6)
+    tapi = round(max(minimum_usd, count * per_1k / 1000.0), 6)
     official = round((count / 1000.0) * OFFICIAL_X_USD_PER_1K_TWEETS, 6)
     savings = round(official - tapi, 6)
     multiple = round(OFFICIAL_X_USD_PER_1K_TWEETS / per_1k, 1) if count else 0.0
@@ -129,7 +129,7 @@ class TwitterAPIClient:
             {"query": query, "queryType": query_type, "cursor": cursor},
         )
         tweets = payload.get("tweets") or []
-        rate = BLIPBIRD_SEARCH_USD_PER_1K if self.base_url == BLIPBIRD_BASE else TWITTERAPI_USD_PER_1K_TWEETS
+        blipbird = self.base_url == BLIPBIRD_BASE
         return SearchResponse(
             query=query,
             query_type=query_type,
@@ -137,7 +137,11 @@ class TwitterAPIClient:
             has_next_page=bool(payload.get("has_next_page")),
             next_cursor=str(payload.get("next_cursor") or ""),
             latency_ms=latency_ms,
-            cost=estimate_read_cost(len(tweets), per_1k=rate),
+            cost=estimate_read_cost(
+                len(tweets),
+                per_1k=BLIPBIRD_SEARCH_USD_PER_1K if blipbird else TWITTERAPI_USD_PER_1K_TWEETS,
+                minimum_usd=0.00030 if blipbird else 0.0,
+            ),
         )
 
     def get_user_info(self, username: str) -> tuple[dict[str, Any], float]:

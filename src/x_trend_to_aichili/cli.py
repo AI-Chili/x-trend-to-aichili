@@ -81,10 +81,13 @@ def cmd_scan(args: argparse.Namespace) -> int:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0
 
+    estimate = f"est. ${search.cost.twitterapi_usd:.5f}"
+    if search.tweets:
+        estimate += (f" vs ${search.cost.official_x_usd:.4f} official X API, "
+                     f"{search.cost.savings_multiple:.1f}x cheaper")
     print(
         f"{tw.provider} search: {len(search.tweets)} tweets in {search.latency_ms:.0f} ms "
-        f"(est. ${search.cost.twitterapi_usd:.5f} vs ${search.cost.official_x_usd:.4f} official X API, "
-        f"{search.cost.savings_multiple:.1f}x cheaper)"
+        f"({estimate})"
     )
     print("-" * 78)
     for idx, item in enumerate(results, 1):

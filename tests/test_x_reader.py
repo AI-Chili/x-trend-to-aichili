@@ -47,6 +47,10 @@ class ReaderTest(unittest.TestCase):
     def test_empty_results_and_failed_search_are_distinct(self, get):
         get.side_effect = [reply(tweets=[]), reply(status="error", tweets=[])]
         reader = TwitterAPIClient.from_env()
-        self.assertEqual(reader.advanced_search("empty").cost.twitterapi_usd, 0)
+        cost = reader.advanced_search("empty").cost
+        self.assertEqual(cost.tweet_count, 0)
+        self.assertAlmostEqual(cost.twitterapi_usd, 0.00030)
+        self.assertAlmostEqual(cost.savings_usd, -0.00030)
+        self.assertEqual(cost.savings_multiple, 0)
         with self.assertRaisesRegex(RuntimeError, "Blipbird"):
             reader.advanced_search("failed")
